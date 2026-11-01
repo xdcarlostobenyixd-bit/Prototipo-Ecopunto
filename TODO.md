@@ -1,0 +1,33 @@
+# EcoPunto — entregables del prototipo
+
+- [x] Prototipo web responsive ejecutable desde computador y teléfono.
+  - [x] Inicio de sesión simulado con roles Ciudadano, Operador y Administrador.
+  - [x] Navegación y acciones diferenciadas por rol.
+- [x] Registro ciudadano de entregas.
+  - [x] Centro, material y peso preliminar obligatorios.
+  - [x] Validaciones de formato y mensajes de error.
+  - [x] Identificación de centro mediante QR simulado.
+- [x] Flujo crítico de validación por Operador.
+  - [x] Bandeja de entregas pendientes.
+  - [x] Aprobación o rechazo con confirmación.
+  - [x] Peso validado, observación y fecha de cierre.
+- [x] Cálculo automático de eco-puntos.
+  - [x] Regla transparente por material y kilogramo.
+  - [x] Solo las entregas aprobadas generan puntos.
+- [x] Historial y trazabilidad.
+  - [x] Estados PENDIENTE, APROBADA y RECHAZADA.
+  - [x] Persistencia de datos de demostración en localStorage.
+- [x] Catálogo de recompensas.
+  - [x] Disponibilidad según saldo.
+  - [x] Canje demostrativo con confirmación.
+- [x] Panel administrativo.
+  - [x] Indicadores de entregas, usuarios, material y puntos.
+  - [x] Consulta de usuarios, roles y movimientos.
+- [x] Sección de ayuda para exposición.
+  - [x] Guion sugerido de 10 minutos.
+  - [x] Relación con SaaS, IaaS y Cloud Computing.
+  - [x] Controles recomendados OWASP, ética y protección de datos.
+  - [x] Separación explícita entre demostración simulada y evidencia real.
+- [ ] Integrar backend productivo, base de datos remota y autenticación real.
+- [ ] Adjuntar evidencias Scrum reales y capturas de ejecución.
+- [ ] Ejecutar pruebas con usuarios reales y documentar resultados.
