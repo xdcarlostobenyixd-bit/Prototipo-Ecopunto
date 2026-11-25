@@ -1,3 +1,5 @@
+import { applyDeliveryReview, isValidWeight, redeemReward, validateDeliveryInput, pointsFor as calculatePoints } from './core.mjs';
+
 const STORAGE_KEY = 'ecopunto-demo-v1';
 
 const MATERIALS = {
@@ -36,7 +38,7 @@ const initialData = {
     { id: 'u-carlos', name: 'Carlos Yañez', email: 'carlos@ecopunto.demo', role: 'citizen', points: 120 },
     { id: 'u-millaray', name: 'Millaray Carrasco', email: 'millaray@ecopunto.demo', role: 'citizen', points: 76 },
     { id: 'u-operador', name: 'Felipe Humar', email: 'operador@ecopunto.demo', role: 'operator', points: 0 },
-    { id: 'u-admin', name: 'Carlos Yañez', email: 'admin@ecopunto.demo', role: 'admin', points: 0 },
+    { id: 'u-admin', name: 'Ana Torres', email: 'admin@ecopunto.demo', role: 'admin', points: 0 },
   ],
   centers: [
     { id: 'center-renca', name: 'Centro Renca', address: 'Av. Brasil 3900 · Renca', code: 'RENCA-01' },
@@ -55,6 +57,7 @@ const initialData = {
     { id: 'EP-0003', userId: 'u-millaray', centerId: 'center-plaza', material: 'metal', preliminaryWeight: 1.5, validatedWeight: 1.4, status: 'approved', points: 19.6, observation: 'Peso validado en balanza.', createdAt: '2026-10-30T15:20:00', validatedAt: '2026-10-30T15:31:00' },
     { id: 'EP-0004', userId: 'u-millaray', centerId: 'center-renca', material: 'papel', preliminaryWeight: 0.5, validatedWeight: 0.4, status: 'rejected', points: 0, observation: 'Material contaminado con residuos orgánicos.', createdAt: '2026-10-31T09:12:00', validatedAt: '2026-10-31T09:18:00' },
   ],
+  auditLog: [],
   lastId: 4,
 };
 
@@ -65,7 +68,15 @@ function clone(value) { return JSON.parse(JSON.stringify(value)); }
 function loadState() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    return saved ? { ...clone(initialData), ...JSON.parse(saved) } : clone(initialData);
+    if (!saved) return clone(initialData);
+    const parsed = JSON.parse(saved);
+    const merged = { ...clone(initialData), ...parsed };
+    merged.users = Array.isArray(parsed.users) ? parsed.users : clone(initialData.users);
+    merged.centers = Array.isArray(parsed.centers) ? parsed.centers : clone(initialData.centers);
+    merged.rewards = Array.isArray(parsed.rewards) ? parsed.rewards : clone(initialData.rewards);
+    merged.deliveries = Array.isArray(parsed.deliveries) ? parsed.deliveries : clone(initialData.deliveries);
+    merged.auditLog = Array.isArray(parsed.auditLog) ? parsed.auditLog : [];
+    return merged;
   } catch { return clone(initialData); }
 }
 function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
@@ -84,7 +95,11 @@ function formatDate(iso) { return new Intl.DateTimeFormat('es-CL', { day: '2-dig
 function formatNumber(value) { return new Intl.NumberFormat('es-CL', { maximumFractionDigits: 1 }).format(value); }
 function initials(name) { return name.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase(); }
 function escapeHtml(value) { return String(value ?? '').replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char])); }
-function pointsFor(material, weight) { return Math.round((MATERIALS[material].rate * Number(weight)) * 10) / 10; }
+function pointsFor(material, weight) { return calculatePoints(material, weight); }
+function addAudit(action, details) {
+  state.auditLog.unshift({ id: `AU-${String(state.auditLog.length + 1).padStart(5, '0')}`, action, details, actor: currentUser()?.name || 'Sistema', timestamp: new Date().toISOString() });
+  state.auditLog = state.auditLog.slice(0, 200);
+}
 function getUserDeliveries(userId = currentUser()?.id) { return state.deliveries.filter((delivery) => delivery.userId === userId); }
 function statusLabel(status) { return { pending: 'Pendiente', approved: 'Aprobada', rejected: 'Rechazada' }[status] || status; }
 function statusClass(status) { return `status-${status}`; }
@@ -124,7 +139,7 @@ function renderLogin() {
           <select id="role" required>
             <option value="citizen">Ciudadano · Carlos Yañez</option>
             <option value="operator">Operador · Felipe Humar</option>
-            <option value="admin">Administrador · Millaray Carrasco</option>
+            <option value="admin">Administrador · Ana Torres</option>
           </select>
         </div>
         <div class="demo-note"><span>◆</span><div><strong>Modo académico.</strong><br />Los datos se guardan solo en este navegador para poder repetir la demostración.</div></div>
@@ -229,7 +244,7 @@ function renderAdmin() {
   const totalWeight = approved.reduce((sum, d) => sum + Number(d.validatedWeight || 0), 0);
   const totalPoints = approved.reduce((sum, d) => sum + Number(d.points || 0), 0);
   const byMaterial = Object.entries(MATERIALS).map(([key, material]) => ({ label: material.label, weight: approved.filter((d) => d.material === key).reduce((sum, d) => sum + Number(d.validatedWeight || 0), 0) })).sort((a, b) => b.weight - a.weight);
-  return `${pageHeading('Visión de sistema', 'Panel administrativo.', 'Indicadores básicos para comprender el comportamiento del prototipo.', '<button class="btn btn-secondary" data-view="help">Ver arquitectura</button>')}<section class="grid grid-4"><div class="card metric highlight"><div class="metric-label">Entregas totales</div><div class="metric-value">${state.deliveries.length}</div><div class="metric-foot">${state.deliveries.filter((d) => d.status === 'pending').length} pendientes</div></div><div class="card metric"><div class="metric-label">Usuarios demo</div><div class="metric-value">${state.users.length}</div><div class="metric-foot">${state.users.filter((u) => u.role === 'citizen').length} ciudadanos</div></div><div class="card metric"><div class="metric-label">Material validado</div><div class="metric-value">${formatNumber(totalWeight)}<span style="font-size:1rem"> kg</span></div><div class="metric-foot">solo aprobadas</div></div><div class="card metric"><div class="metric-label">Puntos emitidos</div><div class="metric-value">${formatNumber(totalPoints)}</div><div class="metric-foot">con regla visible</div></div></section><section class="grid grid-2 section-gap"><div class="card"><div class="card-header"><div><h2>Material por peso validado</h2><p>Resumen generado desde entregas aprobadas.</p></div><span class="card-kicker">RF10</span></div><div style="display:grid;gap:17px">${byMaterial.map((item) => `<div><div style="display:flex;justify-content:space-between;gap:12px;margin-bottom:6px;font-size:.82rem"><strong>${item.label}</strong><span class="mono">${formatNumber(item.weight)} kg</span></div><div class="progress"><span style="width:${totalWeight ? Math.max(3, item.weight / totalWeight * 100) : 0}%"></span></div></div>`).join('')}</div></div><div class="card"><div class="card-header"><div><h2>Usuarios y roles</h2><p>Vista de control del prototipo.</p></div><span class="card-kicker">acceso / demo</span></div><div class="table-wrap"><table><thead><tr><th>Usuario</th><th>Rol</th><th>Saldo</th></tr></thead><tbody>${state.users.map((user) => `<tr><td><strong>${escapeHtml(user.name)}</strong><br /><span class="muted">${escapeHtml(user.email)}</span></td><td><span class="status ${user.role === 'citizen' ? 'status-approved' : 'status-pending'}">${ROLE_LABELS[user.role]}</span></td><td class="mono">${user.role === 'citizen' ? formatNumber(user.points) : '—'}</td></tr>`).join('')}</tbody></table></div></div></section><section class="card section-gap"><div class="card-header"><div><h2>Últimos movimientos</h2><p>Registro operativo resumido.</p></div><button class="btn btn-secondary btn-small" data-view="history">Abrir trazabilidad</button></div>${renderDeliveryTable(state.deliveries.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 4), { showUser: true })}</section>`;
+  return `${pageHeading('Visión de sistema', 'Panel administrativo.', 'Indicadores básicos para comprender el comportamiento del prototipo.', '<button class="btn btn-secondary" data-view="help">Ver arquitectura</button>')}<section class="grid grid-4"><div class="card metric highlight"><div class="metric-label">Entregas totales</div><div class="metric-value">${state.deliveries.length}</div><div class="metric-foot">${state.deliveries.filter((d) => d.status === 'pending').length} pendientes</div></div><div class="card metric"><div class="metric-label">Usuarios demo</div><div class="metric-value">${state.users.length}</div><div class="metric-foot">${state.users.filter((u) => u.role === 'citizen').length} ciudadanos</div></div><div class="card metric"><div class="metric-label">Material validado</div><div class="metric-value">${formatNumber(totalWeight)}<span style="font-size:1rem"> kg</span></div><div class="metric-foot">solo aprobadas</div></div><div class="card metric"><div class="metric-label">Puntos emitidos</div><div class="metric-value">${formatNumber(totalPoints)}</div><div class="metric-foot">con regla visible</div></div></section><section class="grid grid-2 section-gap"><div class="card"><div class="card-header"><div><h2>Material por peso validado</h2><p>Resumen generado desde entregas aprobadas.</p></div><span class="card-kicker">RF10</span></div><div style="display:grid;gap:17px">${byMaterial.map((item) => `<div><div style="display:flex;justify-content:space-between;gap:12px;margin-bottom:6px;font-size:.82rem"><strong>${item.label}</strong><span class="mono">${formatNumber(item.weight)} kg</span></div><div class="progress"><span style="width:${totalWeight ? Math.max(3, item.weight / totalWeight * 100) : 0}%"></span></div></div>`).join('')}</div></div><div class="card"><div class="card-header"><div><h2>Usuarios y roles</h2><p>Vista de control del prototipo.</p></div><span class="card-kicker">acceso / demo</span></div><div class="table-wrap"><table><thead><tr><th>Usuario</th><th>Rol</th><th>Saldo</th></tr></thead><tbody>${state.users.map((user) => `<tr><td><strong>${escapeHtml(user.name)}</strong><br /><span class="muted">${escapeHtml(user.email)}</span></td><td><span class="status ${user.role === 'citizen' ? 'status-approved' : 'status-pending'}">${ROLE_LABELS[user.role]}</span></td><td class="mono">${user.role === 'citizen' ? formatNumber(user.points) : '—'}</td></tr>`).join('')}</tbody></table></div></div></section><section class="card section-gap"><div class="card-header"><div><h2>Últimos movimientos</h2><p>Registro operativo resumido.</p></div><button class="btn btn-secondary btn-small" data-view="history">Abrir trazabilidad</button></div>${renderDeliveryTable(state.deliveries.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 4), { showUser: true })}</section><section class="card section-gap"><div class="card-header"><div><h2>Bitácora local</h2><p>Últimas acciones registradas en este navegador.</p></div><span class="card-kicker">auditoría / demo</span></div>${state.auditLog.length ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Fecha</th><th>Actor</th><th>Acción</th><th>Detalle</th></tr></thead><tbody>${state.auditLog.slice(0, 10).map((event) => `<tr><td class="mono">${escapeHtml(event.id)}</td><td>${dateTime(event.timestamp)}</td><td>${escapeHtml(event.actor)}</td><td><strong>${escapeHtml(event.action)}</strong></td><td>${escapeHtml(event.details)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty-state"><strong>Sin movimientos auditables todavía.</strong><br />Las acciones aparecerán después del primer registro, validación o canje.</div>'}</section>`;
 }
 
 function renderHelp() {
@@ -248,14 +263,17 @@ function bindView() {
 
 function handleDeliverySubmit(event) {
   event.preventDefault();
+  if (currentUser()?.role !== 'citizen') { toast('Solo un ciudadano puede registrar entregas.', 'error'); return; }
   const centerId = document.querySelector('#center').value;
   const material = document.querySelector('#material').value;
   const weight = Number(document.querySelector('#weight').value);
   const note = document.querySelector('#note').value.trim();
-  if (!centerId || !material || !weight || weight <= 0) { toast('Completa centro, material y un peso válido mayor que 0.', 'error'); return; }
+  const validationError = validateDeliveryInput(state.centers.map((center) => center.id), { centerId, material, weight });
+  if (validationError) { toast(validationError, 'error'); return; }
   state.lastId += 1;
   const delivery = { id: `EP-${String(state.lastId).padStart(4, '0')}`, userId: currentUser().id, centerId, material, preliminaryWeight: weight, validatedWeight: null, status: 'pending', points: 0, observation: note, createdAt: new Date().toISOString(), validatedAt: null };
   state.deliveries.push(delivery);
+  addAudit('ENTREGA_REGISTRADA', `${delivery.id}; peso preliminar ${weight} kg`);
   saveState();
   setView('history');
   toast(`${delivery.id} quedó PENDIENTE de validación.`, 'success');
@@ -275,19 +293,34 @@ function openReviewModal(id) {
 }
 function updateReviewPreview(delivery) { const approved = document.querySelector('#review-status')?.value === 'approved'; const weight = Number(document.querySelector('#validated-weight')?.value || 0); const preview = document.querySelector('#review-preview'); if (!preview) return; preview.innerHTML = approved ? `<strong>Resultado:</strong> se acreditarán <strong>${formatNumber(pointsFor(delivery.material, weight))} eco-puntos</strong> al aprobar ${formatNumber(weight)} kg.` : '<strong>Resultado:</strong> la entrega se cerrará como rechazada y no sumará eco-puntos.'; }
 function applyReview(id) {
+  if (currentUser()?.role !== 'operator') { toast('Solo un operador puede validar entregas.', 'error'); return; }
   const delivery = state.deliveries.find((item) => item.id === id);
+  if (!delivery) { toast('La entrega no existe.', 'error'); return; }
   const approved = document.querySelector('#review-status').value === 'approved';
   const weight = Number(document.querySelector('#validated-weight').value);
   const observation = document.querySelector('#review-note').value.trim();
-  if (!weight || weight <= 0) { toast('Ingresa un peso validado mayor que 0.', 'error'); return; }
+  if (!isValidWeight(weight)) { toast('El peso validado debe estar entre 0.1 y 100 kg.', 'error'); return; }
   const user = state.users.find((item) => item.id === delivery.userId);
-  if (approved) { const points = pointsFor(delivery.material, weight); delivery.points = points; user.points += points; delivery.status = 'approved'; delivery.observation = observation || 'Entrega aprobada por operador.'; }
-  else { delivery.points = 0; delivery.status = 'rejected'; delivery.observation = observation || 'Entrega rechazada por operador.'; }
-  delivery.validatedWeight = weight; delivery.validatedAt = new Date().toISOString();
+  const result = applyDeliveryReview(delivery, user, approved ? 'approved' : 'rejected', weight, observation);
+  if (!result.ok) { toast(result.error, 'error'); return; }
+  addAudit(approved ? 'ENTREGA_APROBADA' : 'ENTREGA_RECHAZADA', `${delivery.id}; peso ${weight} kg; ${approved ? `${result.points} puntos` : 'sin puntos'}; observación: ${delivery.observation}`);
   saveState(); closeModal(); render(); toast(`${delivery.id} fue ${approved ? 'aprobada y acreditada' : 'rechazada'}.`, approved ? 'success' : 'error');
 }
 
-function handleRedeem(id) { const reward = state.rewards.find((item) => item.id === id); const user = currentUser(); if (!reward || user.points < reward.cost) return; openModal(`Canjear ${reward.name}`, `Se descontarán ${formatNumber(reward.cost)} eco-puntos de tu saldo. Este canje es demostrativo y se registra solo en este navegador.`, 'Confirmar canje', () => { user.points -= reward.cost; saveState(); render(); toast(`Canje demostrado: ${reward.name}.`, 'success'); }); }
+function handleRedeem(id) {
+  if (currentUser()?.role !== 'citizen') { toast('Solo un ciudadano puede canjear recompensas.', 'error'); return; }
+  const reward = state.rewards.find((item) => item.id === id);
+  const user = currentUser();
+  if (!reward) { toast('La recompensa no existe.', 'error'); return; }
+  openModal(`Canjear ${reward.name}`, `Se descontarán ${formatNumber(reward.cost)} eco-puntos de tu saldo. Este canje es demostrativo y se registra solo en este navegador.`, 'Confirmar canje', () => {
+    const result = redeemReward(user, reward);
+    if (!result.ok) { toast(result.error, 'error'); return; }
+    addAudit('RECOMPENSA_CANJEADA', `${reward.id}; costo ${reward.cost} puntos; saldo restante ${result.remainingPoints}`);
+    saveState();
+    render();
+    toast(`Canje demostrado: ${reward.name}.`, 'success');
+  });
+}
 function openModal(title, message, confirmText, onConfirm) { document.querySelector('#modal-root').innerHTML = `<div class="modal-backdrop" role="presentation"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="generic-modal-title"><h2 id="generic-modal-title">${escapeHtml(title)}</h2><p>${escapeHtml(message)}</p><div class="modal-actions"><button class="btn btn-secondary" data-close-modal>Cancelar</button><button class="btn btn-primary" id="generic-confirm">${escapeHtml(confirmText)}</button></div></div></div>`; document.querySelector('[data-close-modal]').addEventListener('click', closeModal); document.querySelector('#generic-confirm').addEventListener('click', () => { onConfirm(); closeModal(); }); document.querySelector('.modal-backdrop').addEventListener('click', (event) => { if (event.target.classList.contains('modal-backdrop')) closeModal(); }); }
 function closeModal() { document.querySelector('#modal-root').innerHTML = ''; }
 function toast(message, type = 'success') { const region = document.querySelector('#toast-region'); const item = document.createElement('div'); item.className = `toast ${type}`; item.innerHTML = `<span style="color:${type === 'error' ? 'var(--red)' : 'var(--ink-soft)'}">${type === 'error' ? '!' : '✓'}</span><div><strong>${type === 'error' ? 'Revisa el dato' : 'Acción registrada'}</strong>${escapeHtml(message)}</div>`; region.appendChild(item); setTimeout(() => item.remove(), 4200); }

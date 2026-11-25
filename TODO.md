@@ -29,5 +29,6 @@
   - [x] Controles recomendados OWASP, ética y protección de datos.
   - [x] Separación explícita entre demostración simulada y evidencia real.
 - [ ] Integrar backend productivo, base de datos remota y autenticación real.
+- [x] Incorporar pruebas unitarias automatizadas de reglas críticas.
 - [ ] Adjuntar evidencias Scrum reales y capturas de ejecución.
 - [ ] Ejecutar pruebas con usuarios reales y documentar resultados.
